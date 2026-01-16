@@ -1,0 +1,190 @@
+/**
+ * Code to randomly generate conjoint profiles to send to a Qualtrics instance
+ *
+ * Terminology:
+ * Task = set of choices shown together
+ * Profile = one candidate
+ * Attribute = category
+ * Level = value of attribute
+ */
+
+/* --------------------------------------------------
+   Helper: weighted randomization
+-------------------------------------------------- */
+function weightedRandomize(probArray, atKey) {
+  const probList = probArray[atKey];
+
+  // Create cumulative probability cutpoints
+  const cumulProb = [];
+  let cumulative = 0.0;
+
+  for (let i = 0; i < probList.length; i++) {
+    cumulProb[i] = cumulative;
+    cumulative += parseFloat(probList[i]);
+  }
+
+  // Uniform random draw
+  const unifRand = Math.random();
+
+  // Determine index
+  let outInt = 0;
+  for (let k = 0; k < cumulProb.length; k++) {
+    if (cumulProb[k] <= unifRand) {
+      outInt = k + 1;
+    }
+  }
+
+  return outInt;
+}
+
+/* --------------------------------------------------
+   Attributes and levels
+-------------------------------------------------- */
+const featureArray = {
+  Religion: ["Atheist", "Evangelical ", "Christian", "None"],
+  Occupation: ["Attorney", "Doctor", "Business Owner", "Teacher"],
+  Hometown: [
+    "Chetek (pop. 2,172)",
+    "Middleton (pop. 21,827)",
+    "Rockford (pop. 148,655)",
+    "Northfield (pop. 2,172)",
+    "Westfield (pop. 21,827)",
+    "Fielding (pop. 148,655)",
+    "Creekside (pop. 2,172)",
+    "Crossfield (pop. 21,827)",
+    "Ironvale (pop. 148,655)",
+    "Plainfield (pop. 2,172)",
+    "Millford (pop. 21,827)",
+    "Lakeshore (pop. 148,655)",
+    "Fairview (pop. 2,172)",
+    "Hillcrest (pop. 21,827)",
+    "Greenridge (pop. 148,655)"
+  ],
+  Race: ["White", "Latino", "Black"],
+  Gender: ["Male", "Female"]
+};
+
+const restrictionArray = [];
+const attrConstraintArray = [];
+
+// Weighted randomization toggle
+const weighted = 0;
+
+// Number of tasks and profiles
+const K = 3; // tasks
+const N = 2; // profiles per task
+
+/* --------------------------------------------------
+   Randomize attribute order (respecting constraints)
+-------------------------------------------------- */
+let featureArrayKeys = Object.keys(featureArray);
+const featureArrayKeysBackup = [...featureArrayKeys];
+
+// Drop non-free attributes if constraints exist
+if (attrConstraintArray.length !== 0) {
+  for (const constraints of attrConstraintArray) {
+    if (constraints.length > 1) {
+      for (let p = 1; p < constraints.length; p++) {
+        const idx = featureArrayKeys.indexOf(constraints[p]);
+        if (idx !== -1) {
+          featureArrayKeys.splice(idx, 1);
+        }
+      }
+    }
+  }
+}
+
+// Shuffle free attributes
+featureArrayKeys.sort(() => Math.random() - 0.5);
+
+// Re-insert constrained blocks
+if (attrConstraintArray.length !== 0) {
+  for (const constraints of attrConstraintArray) {
+    if (constraints.length > 1) {
+      const insertLoc = constraints[0];
+      const beginIndex = featureArrayKeys.indexOf(insertLoc);
+
+      if (beginIndex !== -1) {
+        const insertBlock = [insertLoc];
+        for (let p = 1; p < constraints.length; p++) {
+          if (featureArrayKeysBackup.includes(constraints[p])) {
+            insertBlock.push(constraints[p]);
+          }
+        }
+
+        featureArrayKeys.splice(beginIndex, 1, ...insertBlock);
+      }
+    }
+  }
+}
+
+// Build reordered feature array
+const featureArrayNew = {};
+for (const key of featureArrayKeys) {
+  featureArrayNew[key] = featureArray[key];
+}
+
+/* --------------------------------------------------
+   Generate conjoint profiles
+-------------------------------------------------- */
+const returnArray = {};
+
+for (let p = 1; p <= K; p++) {
+  for (let i = 1; i <= N; i++) {
+    let complete = false;
+
+    while (!complete) {
+      let attr = 0;
+      const profileDict = {};
+
+      for (const [attribute, levels] of Object.entries(featureArrayNew)) {
+        attr++;
+
+        // Attribute key
+        const attrKey = `F-${p}-${attr}`;
+        returnArray[attrKey] = attribute;
+
+        // Select level
+        let levelIndex;
+        if (weighted === 1) {
+          levelIndex = weightedRandomize(probabilityArray, attribute) - 1;
+        } else {
+          levelIndex = Math.floor(Math.random() * levels.length);
+        }
+
+        const chosenLevel = levels[levelIndex];
+        profileDict[attribute] = chosenLevel;
+
+        // Level key
+        const levelKey = `F-${p}-${i}-${attr}`;
+        returnArray[levelKey] = chosenLevel;
+      }
+
+      // Check restrictions
+      let clear = true;
+
+      if (restrictionArray.length !== 0) {
+        for (const restriction of restrictionArray) {
+          let violated = 1;
+          for (const pair of restriction) {
+            if (profileDict[pair[0]] === pair[1]) {
+              violated *= 1;
+            } else {
+              violated *= 0;
+            }
+          }
+          if (violated === 1) {
+            clear = false;
+          }
+        }
+      }
+
+      complete = clear;
+    }
+  }
+}
+
+/* --------------------------------------------------
+   Output (for Qualtrics)
+-------------------------------------------------- */
+console.log(JSON.stringify(returnArray));
